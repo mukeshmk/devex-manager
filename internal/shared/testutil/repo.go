@@ -2,6 +2,7 @@
 package testutil
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -65,5 +66,18 @@ func (f *Fixture) AddWorktree(t *testing.T, folder, branch string) string {
 	t.Helper()
 	p := filepath.Join(f.Root, folder)
 	git(t, filepath.Join(f.Root, ".git"), "worktree", "add", "-q", "-b", branch, p, "main")
+	return p
+}
+
+// MergeThenCommit merges branch (worktree folder) into main with a merge commit, then adds
+// `extra` empty commits on branch: the "PR merged, more pushed after" shape.
+func (f *Fixture) MergeThenCommit(t *testing.T, folder, branch string, extra int) string {
+	t.Helper()
+	p := f.AddWorktree(t, folder, branch)
+	git(t, p, "commit", "-q", "--allow-empty", "-m", "work on "+branch)
+	git(t, filepath.Join(f.Root, "main"), "merge", "-q", "--no-ff", "-m", "merge "+branch, branch)
+	for i := range extra {
+		git(t, p, "commit", "-q", "--allow-empty", "-m", fmt.Sprintf("version bump %d", i+1))
+	}
 	return p
 }
