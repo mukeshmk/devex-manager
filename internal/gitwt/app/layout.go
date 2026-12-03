@@ -337,6 +337,8 @@ func (m model) listLines(w, h int) []string {
 		mg := ""
 		if r.Merged {
 			mg = yellow.Render("merged")
+		} else if n := len(r.Leftover); n > 0 {
+			mg = yellow.Render(fmt.Sprintf("merged +%d", n))
 		}
 		row := mark + name + " " + ui.Fit(changes(r), 7) + " " + ui.Fit(remote(r), 11) + " " + mg
 		if i == m.sel {
@@ -364,6 +366,14 @@ func (m model) detailLines() []string {
 	out := []string{label("Branch", branch), label("Path", path), label("Remote", remote(r))}
 	if r.Merged {
 		out = append(out, label("Merged", yellow.Render("yes")))
+	} else if n := len(r.Leftover); n > 0 {
+		out = append(out, label("Merged", yellow.Render(fmt.Sprintf("yes, but %d commit(s) not in %s", n, m.cfg.BaseBranch))))
+		for _, c := range r.Leftover[:min(n, 5)] {
+			out = append(out, "          "+clean(c))
+		}
+		if n > 5 {
+			out = append(out, dim.Render(fmt.Sprintf("          …and %d more", n-5)))
+		}
 	}
 	if r.Err != nil {
 		out = append(out, red.Render(" Error: "+r.Err.Error()))

@@ -80,11 +80,13 @@ type (
 )
 
 type confirm struct {
-	folder  string
-	path    string // what rm is given: a folder name can also be some other worktree's branch
-	safety  wt.Safety
-	refuse  string // non-empty: git wt rm would refuse this outright, so the modal only offers close
-	discard bool   // the "discard, then delete" second confirm is showing
+	folder   string
+	path     string // what rm is given: a folder name can also be some other worktree's branch
+	safety   wt.Safety
+	refuse   string   // non-empty: git wt rm would refuse this outright, so the modal only offers close
+	discard  bool     // the "discard, then delete" second confirm is showing
+	leftover []string // commits added after the branch merged into the base
+	remote   string   // the branch's upstream remote, where leftovers still live
 }
 
 type model struct {
@@ -532,7 +534,10 @@ func (m *model) ctxEdit(e ctxEditMsg) {
 func (m model) assess(r wt.Row) tea.Cmd {
 	repo, cfg := m.repo, m.cfg
 	return func() tea.Msg {
-		c := confirm{folder: r.Folder, path: r.WT.Path}
+		c := confirm{folder: r.Folder, path: r.WT.Path, leftover: r.Leftover}
+		if r.WT.Branch != "" {
+			c.remote, _ = repo.Upstream(r.WT.Branch)
+		}
 		// Same refusals as git wt rm, so the modal never offers a delete rm would reject.
 		if wts, err := repo.Worktrees(); err == nil {
 			if main, _, err := wtsync.MainWorktree(repo, cfg, wts); err == nil && main != "" && wt.SamePath(main, r.WT.Path) {
@@ -634,6 +639,13 @@ func (m model) modal() string {
 	}
 	if n := s.GoneCommits(); n > 0 {
 		tail = append(tail, yellow.Render(fmt.Sprintf("%d local commit(s) not on any remote (upstream gone)", n)))
+	}
+	if n := len(c.leftover); n > 0 {
+		msg := fmt.Sprintf("%d commit(s) not in %s", n, m.cfg.BaseBranch)
+		if c.remote != "" && c.remote != "." {
+			msg += " (still on " + c.remote + ")"
+		}
+		tail = append(tail, yellow.Render(msg))
 	}
 	if c.refuse == "" && !s.Safe() && !c.canOverride() {
 		tail = append(tail, "", yellow.Render("run git wt rm -f "+c.folder+" in a shell to override"))
