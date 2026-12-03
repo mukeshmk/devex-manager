@@ -642,7 +642,7 @@ func (m model) modal() string {
 	}
 	if n := len(c.leftover); n > 0 {
 		msg := fmt.Sprintf("%d commit(s) not in %s", n, m.cfg.BaseBranch)
-		if c.remote != "" && c.remote != "." {
+		if c.remote != "" && c.remote != "." && !s.UpstreamGone && s.Unpushed == 0 { // only claim a backup that exists
 			msg += " (still on " + c.remote + ")"
 		}
 		tail = append(tail, yellow.Render(msg))
