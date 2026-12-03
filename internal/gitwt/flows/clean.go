@@ -3,6 +3,7 @@ package flows
 import (
 	"fmt"
 	"path/filepath"
+	"strings"
 
 	"github.com/mukeshmk/devex-manager/internal/gitwt/sync"
 	"github.com/mukeshmk/devex-manager/internal/gitwt/worktree"
@@ -55,9 +56,13 @@ func Clean(e Env, yes bool) error {
 	pre := make([]bool, len(cands))
 	for i, c := range cands {
 		labels[i] = fmt.Sprintf("%s: %s (%s at %s)", filepath.Base(c.WT.Path), c.WT.Branch, c.Reason, c.WT.Path)
-		if pre[i] = c.Safety.Safe(); !pre[i] {
+		pre[i] = c.Safety.Safe() && len(c.Leftover) == 0 // never pre-tick commits that missed the base
+		if !c.Safety.Safe() {
 			labels[i] += fmt.Sprintf("  ⚠ %d uncommitted file(s), %d commit(s) not on any remote",
 				len(c.Safety.Uncommitted), c.Safety.LostCommits())
+		}
+		if len(c.Leftover) > 0 {
+			labels[i] += "  ⚠ not in " + cfg.BaseBranch + ": " + strings.Join(c.Leftover, "; ")
 		}
 		if n := c.Safety.GoneCommits(); n > 0 {
 			labels[i] += fmt.Sprintf("  ℹ %d local commit(s) not on any remote", n)
