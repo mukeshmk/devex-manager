@@ -24,6 +24,7 @@ type Row struct {
 	Behind      int
 	HasUpstream bool
 	Merged      bool
+	Leftover    []string // merged into the base, then these commits were added
 	Modified    time.Time
 	Err         error
 }
@@ -37,6 +38,10 @@ func Collect(repo *gitx.Repo, cfg config.RepoConfig) ([]Row, error) {
 	merged, err := repo.MergedBranches(cfg.BaseBranch)
 	if err != nil {
 		merged = map[string]bool{} // base branch missing: nothing counts as merged
+	}
+	partly, err := repo.PartlyMerged(cfg.BaseBranch)
+	if err != nil {
+		partly = map[string][]string{}
 	}
 	var wts []gitx.Worktree
 	for _, w := range all {
@@ -52,6 +57,9 @@ func Collect(repo *gitx.Repo, cfg config.RepoConfig) ([]Row, error) {
 			defer wg.Done()
 			r := Row{WT: w, Folder: filepath.Base(w.Path)}
 			r.Merged = w.Branch != "" && !w.Detached && w.Branch != cfg.BaseBranch && merged[w.Branch]
+			if w.Branch != "" && !w.Detached && w.Branch != cfg.BaseBranch {
+				r.Leftover = partly[w.Branch]
+			}
 			if fi, err := os.Stat(w.Path); err != nil {
 				r.Err = err
 			} else {
@@ -96,7 +104,7 @@ func RenderTable(rows []Row, width int) string {
 	cols := []ui.Column{{Title: "Worktree", Min: 8}, {Title: "Branch", Min: 10, Flex: true},
 		{Title: "Changes", Min: 8}, {Title: "Remote", Min: 8}, {Title: "Merged", Min: 3}, {Title: "Last edited", Min: 8}}
 	var cells [][]string
-	var clean, dirty, synced, pending, merged int
+	var clean, dirty, synced, pending, merged, partly int
 	now := time.Now()
 	for _, r := range rows {
 		branch, changes, remote, mg := r.WT.Branch, "", "", green.Render("No")
@@ -132,6 +140,9 @@ func RenderTable(rows []Row, width int) string {
 		if r.Merged {
 			mg = yellow.Render("Yes")
 			merged++
+		} else if n := len(r.Leftover); n > 0 {
+			mg = yellow.Render(fmt.Sprintf("Partly (+%d)", n))
+			partly++
 		}
 		mod := "Unknown"
 		if !r.Modified.IsZero() {
@@ -147,8 +158,15 @@ func RenderTable(rows []Row, width int) string {
 	fmt.Fprintf(&b, "%s\n  Total Worktrees: %s\n", bold.Render("Summary:"), bold.Render(fmt.Sprint(len(rows))))
 	fmt.Fprintf(&b, "  Changes:         %s, %s\n", green.Render(fmt.Sprintf("%d Clean", clean)), red.Render(fmt.Sprintf("%d Dirty", dirty)))
 	fmt.Fprintf(&b, "  Sync:            %s, %s\n", green.Render(fmt.Sprintf("%d Synced", synced)), yellow.Render(fmt.Sprintf("%d Pending", pending)))
-	if merged > 0 {
-		fmt.Fprintf(&b, "  Stale:           %s (clean up with %s)\n", yellow.Render(fmt.Sprintf("%d Merged", merged)), bold.Render("git wt clean"))
+	if merged+partly > 0 {
+		var stale []string
+		if merged > 0 {
+			stale = append(stale, fmt.Sprintf("%d Merged", merged))
+		}
+		if partly > 0 {
+			stale = append(stale, fmt.Sprintf("%d Partly merged", partly))
+		}
+		fmt.Fprintf(&b, "  Stale:           %s (clean up with %s)\n", yellow.Render(strings.Join(stale, ", ")), bold.Render("git wt clean"))
 	}
 	return b.String()
 }
