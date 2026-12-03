@@ -117,3 +117,24 @@ func TestStatusPrunableError(t *testing.T) {
 		t.Fatalf("want Error row: %+v", got)
 	}
 }
+
+func TestStatusPartlyMerged(t *testing.T) {
+	f := testutil.NewRepo(t)
+	f.MergeThenCommit(t, "late", "late", 1)
+	rows := collect(t, f)
+	var late Row
+	for _, r := range rows {
+		if r.Folder == "late" {
+			late = r
+		}
+	}
+	if late.Merged || len(late.Leftover) != 1 {
+		t.Fatalf("late: Merged=%v Leftover=%q", late.Merged, late.Leftover)
+	}
+	out := ansi.Strip(RenderTable(rows, 160))
+	for _, s := range []string{"Partly (+1)", "1 Partly merged"} {
+		if !strings.Contains(out, s) {
+			t.Errorf("missing %q:\n%s", s, out)
+		}
+	}
+}

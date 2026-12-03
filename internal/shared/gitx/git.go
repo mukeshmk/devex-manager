@@ -102,6 +102,43 @@ func (r *Repo) MergedBranches(base string) (map[string]bool, error) {
 	return lineSet(out), nil
 }
 
+// PartlyMerged maps each local branch that was merged into base and then gained commits to those
+// commits ("<sha> <subject>", newest first): its merge base with base came in through a merge, not
+// base's own first-parent line.
+// shortcut: misses squash merges and branches that merged base back in after the PR, and flags
+// branches stacked on a merged one; upgrade via the host's PR API if that bites.
+func (r *Repo) PartlyMerged(base string) (map[string][]string, error) {
+	fp, err := Run(r.CommonDir, "rev-list", "--first-parent", "refs/heads/"+base)
+	if err != nil {
+		return nil, err
+	}
+	own := lineSet(fp)
+	merged, err := r.MergedBranches(base)
+	if err != nil {
+		return nil, err
+	}
+	refs, err := Run(r.CommonDir, "for-each-ref", "--format=%(refname:short)", "refs/heads")
+	if err != nil {
+		return nil, err
+	}
+	out := map[string][]string{}
+	for b := range lineSet(refs) {
+		if b == base || merged[b] {
+			continue
+		}
+		mb, err := Run(r.CommonDir, "merge-base", "refs/heads/"+base, "refs/heads/"+b)
+		if err != nil || own[mb] { // no common ancestor, or never merged
+			continue
+		}
+		log, err := Run(r.CommonDir, "log", "--format=%h %s", "refs/heads/"+base+"..refs/heads/"+b)
+		if err != nil {
+			return nil, err
+		}
+		out[b] = strings.Split(log, "\n")
+	}
+	return out, nil
+}
+
 // RemoteHeads lists branch names on remote with a single ls-remote call.
 func (r *Repo) RemoteHeads(remote string) (map[string]bool, error) {
 	out, err := Run(r.CommonDir, "ls-remote", "--heads", remote)

@@ -198,3 +198,15 @@ func TestCleanLabelShowsGoneLocalCommits(t *testing.T) {
 	}
 	gone(t, c.deleted, "stale-deleted", true)
 }
+
+func TestCleanPartlyMergedNotPreselected(t *testing.T) {
+	c := newCleanFix(t)
+	late := c.f.MergeThenCommit(t, "late", "late", 1)
+	git(t, late, "push", "-q", "-u", "origin", "late")
+	rc, out := clean(t, c.main, "", "-y")
+	if rc != 0 || !strings.Contains(out, "Merged into main, 1 commit(s) since") || !strings.Contains(out, "version bump 1") {
+		t.Fatalf("rc=%d out:\n%s", rc, out)
+	}
+	gone(t, late, "late", false)
+	gone(t, c.merged, "stale-merged", true)
+}
